@@ -29,6 +29,8 @@ overrides:
   http-cache-semantics@4: ^4.3.0
   undici@7: ^8.12.2
   undici@8: ^8.12.2
+  # GHSA-37g9-w4hg-h9qr: patch ws in the miniflare dependency chain.
+  ws: ^8.23.0
   zod@4: ^4.6.6
   smol-toml: ^1.9.0
   postcss-selector-parser@6: ^7.0.0
