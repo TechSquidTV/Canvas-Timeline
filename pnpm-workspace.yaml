@@ -17,10 +17,10 @@ allowBuilds:
 catalog:
   react: 19.3.1
   react-dom: 19.3.1
-  vite: npm:@voidzero-dev/vite-plus-core@1.4.0
-  vitest: 5.0.5
-  vite-plus: 1.4.0
-  '@vitest/coverage-v8': 5.0.5
+  vite: npm:@voidzero-dev/vite-plus-core@1.6.0
+  vitest: 5.1.0
+  vite-plus: 1.6.0
+  '@vitest/coverage-v8': 5.1.0
 overrides:
   react: 'catalog:'
   react-dom: 'catalog:'
@@ -29,6 +29,8 @@ overrides:
   http-cache-semantics@4: ^4.3.0
   undici@7: ^8.12.2
   undici@8: ^8.12.2
+  # GHSA-37g9-w4hg-h9qr: patch ws in the miniflare dependency chain.
+  ws: ^8.23.0
   zod@4: ^4.6.6
   smol-toml: ^1.9.0
   postcss-selector-parser@6: ^7.0.0
