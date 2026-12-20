@@ -17,6 +17,7 @@
   "rules": {
     "duplicates": "off"
   },
+  "ignoreBinaries": ["astro"],
   "workspaces": {
     ".": {
       "entry": ["tools/oxlint-plugin/index.mjs"],
@@ -77,6 +78,7 @@
     }
   },
   "ignoreIssues": {
+    "package.json": ["subpaths"],
     "apps/www/src/lib/metrics.ts": ["exports"],
     "packages/react/src/components/controls/RangeSelector.tsx": ["exports"],
     "packages/react/src/components/scrollbars/VerticalScrollbar.tsx": ["exports"],
