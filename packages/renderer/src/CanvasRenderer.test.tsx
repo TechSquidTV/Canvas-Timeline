@@ -721,4 +721,32 @@ describe('CanvasRenderer', () => {
       drawDurationMs: 4,
     });
   });
+
+  it('gives custom layers the full visible range of a zoomed-out long timeline', async () => {
+    const getBoundingClientRect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 1000, 120));
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      scale: vi.fn(),
+      setTransform: vi.fn(),
+    } as Partial<CanvasRenderingContext2D> as CanvasRenderingContext2D);
+    const draw = vi.fn();
+    const engine = new TimelineEngine({
+      duration: fromSeconds(14400),
+      tracks: [],
+      zoomScale: 0.01,
+    });
+
+    render(
+      <TimelineProvider engine={engine}>
+        <TimelineCanvasLayer draw={draw} />
+      </TimelineProvider>
+    );
+
+    await waitFor(() => expect(draw).toHaveBeenCalled());
+    expect(draw.mock.calls[0][0].viewport.visibleEndSeconds).toBeCloseTo(14400);
+    getBoundingClientRect.mockRestore();
+    getContext.mockRestore();
+  });
 });

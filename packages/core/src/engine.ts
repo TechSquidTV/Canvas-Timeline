@@ -1536,7 +1536,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
   }
 
   private get snapThresholdSeconds() {
-    return this.state.snapThresholdPixels / Math.max(this.zoomScale, 0.1);
+    return this.state.snapThresholdPixels / this.zoomScale;
   }
 
   private publishSnapFeedback(feedback: TimelineSnapFeedback) {
