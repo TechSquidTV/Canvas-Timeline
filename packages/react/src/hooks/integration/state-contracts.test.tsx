@@ -293,3 +293,22 @@ test('track commands validate current state and return structured failures', () 
     expect(result.current.toggleMute('new')).toEqual({ ok: false, reason: 'not-found' });
   });
 });
+
+test('a selector mounted after every subscriber left reads current state on its first render', () => {
+  const engine = new TimelineEngine({ tracks: [] });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <TimelineProvider engine={engine}>{children}</TimelineProvider>
+  );
+  renderHook(() => useTimelineSelector((state) => state.tracks.length), { wrapper }).unmount();
+  engine.addTrack(createTrack('new', []));
+
+  const renders: number[] = [];
+  renderHook(
+    () => {
+      renders.push(useTimelineSelector((state) => state.tracks.length));
+    },
+    { wrapper }
+  );
+
+  expect(renders).toEqual([1]);
+});

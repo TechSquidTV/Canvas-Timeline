@@ -68,6 +68,25 @@ describe('TimecodeField', () => {
     expect(getByRole('button')).toBeTruthy();
   });
 
+  it('does not rewrite the value when untouched text loses focus', () => {
+    const onCommit = vi.fn();
+    const onEditingChange = vi.fn();
+    const { getByLabelText, getByRole } = render(
+      <TimecodeField.Root
+        ariaLabel="Clip start"
+        value={1.2375}
+        onCommit={onCommit}
+        onEditingChange={onEditingChange}
+      />
+    );
+
+    fireEvent.click(getByRole('button'));
+    fireEvent.blur(getByLabelText('Edit Clip start'));
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('keeps editing and marks invalid text on Enter, then cancels with Escape', () => {
     const onCommit = vi.fn();
     const { getByLabelText, getByRole, queryByRole } = render(

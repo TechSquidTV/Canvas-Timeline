@@ -541,6 +541,7 @@ export const TimecodeFieldRoot = React.forwardRef<HTMLSpanElement, TimecodeField
     const [invalid, setInvalid] = useState(false);
     const [reservedWidth, setReservedWidth] = useState<string | undefined>();
     const wasEditingRef = useRef(editing);
+    const initialDraftRef = useRef(draftValue);
     const effectiveParseOptions = useMemo(
       () => getEffectiveParseOptions(formatOptions, parseOptions),
       [formatOptions, parseOptions]
@@ -572,6 +573,7 @@ export const TimecodeFieldRoot = React.forwardRef<HTMLSpanElement, TimecodeField
 
     useEffect(() => {
       if (editing && !wasEditingRef.current) {
+        initialDraftRef.current = formattedValue;
         setDraftValue(formattedValue);
         setInvalid(false);
       }
@@ -624,6 +626,12 @@ export const TimecodeFieldRoot = React.forwardRef<HTMLSpanElement, TimecodeField
         reason: TimecodeFieldCommitReason;
         restoreFocus: boolean;
       }) => {
+        // The displayed text is rounded, so leaving it untouched must not rewrite the value.
+        if (reason === 'blur' && draftValue === initialDraftRef.current) {
+          cancelEditing({ restoreFocus });
+          return;
+        }
+
         const parsedSeconds = parseTimecode(draftValue, effectiveParseOptions);
 
         if (parsedSeconds === null) {

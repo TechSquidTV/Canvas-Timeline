@@ -14,6 +14,8 @@ import { useTimelineEngine } from '#react/hooks/core/useTimelineEngine';
 import {
   addRational,
   fromSeconds,
+  maxRational,
+  minRational,
   subRational,
   toSeconds,
   resolveTimecodeFrameRate,
@@ -309,7 +311,14 @@ export function useTimelineKeyframeDrag(
           type: 'update',
           clipId: entry.clipId,
           keyframeId: entry.keyframeId,
-          time: addRational(entry.key.time, fromSeconds(seconds)),
+          // Converting back from seconds can round just past an edge stored at another rate.
+          time: minRational(
+            maxRational(
+              addRational(entry.key.time, fromSeconds(seconds)),
+              entry.clip.timelineStart
+            ),
+            entry.clip.timelineEnd
+          ),
           value: entry.definition.denormalizeValue(entry.normalized + valueDelta),
         })),
       };

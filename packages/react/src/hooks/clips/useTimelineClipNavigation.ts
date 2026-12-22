@@ -157,7 +157,7 @@ export function useTimelineClipNavigation(options: TimelineClipNavigationOptions
   const { clips: clipEntries } = useTimelineClips();
   const { selectedClipId } = useTimelineSelection();
   const { moveClip, trimClip } = useTimelineEditCommands();
-  const { prepareSnapping, settle } = useTimelineSnapping();
+  const { settle } = useTimelineSnapping();
   const clips = useMemo(
     () => buildNavigableClips(clipEntries, getClipAriaLabel, getClipAriaDescription),
     [clipEntries, getClipAriaDescription, getClipAriaLabel]
@@ -224,7 +224,11 @@ export function useTimelineClipNavigation(options: TimelineClipNavigationOptions
         return navigateBy(delta > 0 ? 1 : -1);
       }
 
-      const nextTrackIndex = activeClip.trackIndex + delta;
+      const step = Math.sign(delta);
+      let nextTrackIndex = activeClip.trackIndex + delta;
+      while (step !== 0 && state.tracks[nextTrackIndex]?.clips.length === 0) {
+        nextTrackIndex += step;
+      }
       const nextTrack = state.tracks[nextTrackIndex];
       if (!nextTrack || nextTrack.clips.length === 0) {
         return activeClip;
@@ -262,20 +266,21 @@ export function useTimelineClipNavigation(options: TimelineClipNavigationOptions
       if (!found) {
         return timelineCommandFail('not-found');
       }
-      prepareSnapping(found.clip.id);
+      // An exact relative nudge would otherwise snap straight back to a touching edge.
       const result = moveClip({
         clipId: found.clip.id,
         startTime: addRational(
           found.clip.timelineStart,
           fromSeconds(deltaSeconds, found.clip.timelineStart.r)
         ),
+        snap: false,
       });
       if (result.ok) {
         settle();
       }
       return result;
     },
-    [activeClip, engine, moveClip, prepareSnapping, settle]
+    [activeClip, engine, moveClip, settle]
   );
 
   const moveActiveClipToTrack = useCallback(
@@ -293,18 +298,18 @@ export function useTimelineClipNavigation(options: TimelineClipNavigationOptions
         return timelineCommandFail('invalid-track');
       }
 
-      prepareSnapping(found.clip.id);
       const result = moveClip({
         clipId: found.clip.id,
         startTime: found.clip.timelineStart,
         targetTrackId: nextTrack.id,
+        snap: false,
       });
       if (result.ok) {
         settle();
       }
       return result;
     },
-    [activeClip, engine, moveClip, prepareSnapping, settle, state.tracks]
+    [activeClip, engine, moveClip, settle, state.tracks]
   );
 
   const trimActiveClipBy = useCallback(
@@ -317,18 +322,18 @@ export function useTimelineClipNavigation(options: TimelineClipNavigationOptions
         return timelineCommandFail('not-found');
       }
       const currentTime = edge === 'start' ? found.clip.timelineStart : found.clip.timelineEnd;
-      prepareSnapping(found.clip.id);
       const result = trimClip({
         clipId: found.clip.id,
         edge,
         newTime: addRational(currentTime, fromSeconds(deltaSeconds, currentTime.r)),
+        snap: false,
       });
       if (result.ok) {
         settle();
       }
       return result;
     },
-    [activeClip, engine, prepareSnapping, settle, trimClip]
+    [activeClip, engine, settle, trimClip]
   );
 
   const activeClipStatusText = useMemo(

@@ -33,7 +33,13 @@ function createStore(engine: TimelineEngine) {
     listeners.forEach((listener) => listener());
   };
   return {
-    getSnapshot: () => snapshot,
+    getSnapshot: () => {
+      // Nothing updates the cached snapshot until the first subscriber arrives.
+      if (listeners.size === 0) {
+        snapshot = engine.getState();
+      }
+      return snapshot;
+    },
     subscribe: (listener: () => void) => {
       if (listeners.size === 0) {
         unsubscribe = events.map((event) => engine.on(event, update));
