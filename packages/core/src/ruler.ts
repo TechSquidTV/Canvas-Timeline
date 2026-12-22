@@ -129,7 +129,7 @@ function getSafeViewportOptions(options: TimelineRulerTickOptions) {
   return {
     scrollLeft: Math.max(0, options.scrollLeft),
     viewportWidth: Math.max(0, options.viewportWidth),
-    zoomScale: Math.max(options.zoomScale || 0, 0.1),
+    zoomScale: options.zoomScale > 0 ? options.zoomScale : 0.1,
   };
 }
 
