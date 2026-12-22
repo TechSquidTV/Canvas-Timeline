@@ -136,6 +136,15 @@ function findDuplicateDocumentId(tracks: TimelineStateSnapshot['tracks']): strin
   return undefined;
 }
 
+/** Returns an owned In/Out boundary, moved to zero when it is before the timeline start. */
+function createInOutPoint(time: RationalTime | undefined): RationalTime | undefined {
+  if (time === undefined) {
+    return undefined;
+  }
+  const owned = cloneRationalTime(time);
+  return owned.v < 0 ? { v: 0, r: owned.r } : owned;
+}
+
 function shouldClearInOutRange(
   inPoint: RationalTime | undefined,
   outPoint: RationalTime | undefined
@@ -323,10 +332,11 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       if (compareRational(this.state.playheadTime, maxContentTime) > 0) {
         this.updatePlayhead(maxContentTime);
       }
+      const scrollLeftChanged = this.clampScrollLeft();
       this.snapshot();
       this.emit('track:remove', { track: removed });
 
-      if (scrollChanged) {
+      if (scrollChanged || scrollLeftChanged) {
         this.emitScrollChange();
       }
       this.emit('state:settled');
@@ -629,6 +639,13 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
     });
   }
 
+  private clampScrollLeft() {
+    const clampedScrollLeft = Math.max(0, Math.min(this.state.scrollLeft, this.maxScrollLeft));
+    const changed = clampedScrollLeft !== this.state.scrollLeft;
+    this.state.scrollLeft = clampedScrollLeft;
+    return changed;
+  }
+
   private clampScrollTop() {
     const clampedScrollTop = Math.max(0, Math.min(this.state.scrollTop, this.maxScrollTop));
     const changed = clampedScrollTop !== this.state.scrollTop;
@@ -720,6 +737,10 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
     this.state.viewportWidth = width;
     if (this.state.duration !== undefined || this.hasZoomConstraints()) {
       this.setZoomScale(this.state.zoomScale); // re-clamp zoom scale based on new width
+    } else if (width > 0 && this.clampScrollLeft()) {
+      // A hidden viewport reports zero width and keeps its scroll position.
+      this.emitScrollChange();
+      this.emit('render');
     }
     this.emitViewportResize();
     this.emit('state:settled');
@@ -736,6 +757,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
     const scrollChanged = this.clampScrollTop();
     if (scrollChanged) {
       this.emitScrollChange();
+      this.emit('render');
     }
     this.emitViewportResize();
     this.emit('state:settled');
@@ -881,6 +903,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
     if (compareRational(this.state.playheadTime, maxContentTime) > 0) {
       this.updatePlayhead(maxContentTime);
     }
+    const scrollChanged = this.clampScrollLeft();
     this.snapshot();
     const results = resolutions.map((resolved) => {
       this.emitEditCommitEvents(resolved);
@@ -896,6 +919,9 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
     this.emit('edit:preview', null);
     this.emit('edit:impacts', null);
     this.previewIds.clear();
+    if (scrollChanged) {
+      this.emitScrollChange();
+    }
     this.emit('state:settled');
     this.emit('render');
     return results;
@@ -1276,10 +1302,8 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       playbackRate: 1.0,
       duration:
         initialState.duration === undefined ? undefined : cloneRationalTime(initialState.duration),
-      inPoint:
-        initialState.inPoint === undefined ? undefined : cloneRationalTime(initialState.inPoint),
-      outPoint:
-        initialState.outPoint === undefined ? undefined : cloneRationalTime(initialState.outPoint),
+      inPoint: createInOutPoint(initialState.inPoint),
+      outPoint: createInOutPoint(initialState.outPoint),
     };
     if (shouldClearInOutRange(this.state.inPoint, this.state.outPoint)) {
       this.state.inPoint = undefined;
@@ -1751,7 +1775,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
   /**
    * Sets or clears the in-point boundary. Clears both points when it reaches or crosses the out-point.
    *
-   * @param time - New in-point time, or `undefined` to clear it.
+   * @param time - New in-point time, clamped to timeline zero, or `undefined` to clear it.
    * @param snap - Whether to snap the boundary to nearby indexed edges.
    */
   setInPoint(time: RationalTime | undefined, snap?: boolean) {
@@ -1764,12 +1788,13 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       this.publishSnapFeedback(emptyTimelineSnapFeedback);
     }
 
+    time = createInOutPoint(time);
     if (shouldClearInOutRange(time, this.state.outPoint)) {
       this.clearInOutPoints();
       return;
     }
 
-    this.state.inPoint = time === undefined ? undefined : cloneRationalTime(time);
+    this.state.inPoint = time;
     this.emit('state:inOut', { state: this.state });
     this.emit('render');
   }
@@ -1777,7 +1802,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
   /**
    * Sets or clears the out-point boundary. Clears both points when it reaches or crosses the in-point.
    *
-   * @param time - New out-point time, or `undefined` to clear it.
+   * @param time - New out-point time, clamped to timeline zero, or `undefined` to clear it.
    * @param snap - Whether to snap the boundary to nearby indexed edges.
    */
   setOutPoint(time: RationalTime | undefined, snap?: boolean) {
@@ -1790,12 +1815,13 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       this.publishSnapFeedback(emptyTimelineSnapFeedback);
     }
 
+    time = createInOutPoint(time);
     if (shouldClearInOutRange(this.state.inPoint, time)) {
       this.clearInOutPoints();
       return;
     }
 
-    this.state.outPoint = time === undefined ? undefined : cloneRationalTime(time);
+    this.state.outPoint = time;
     this.emit('state:inOut', { state: this.state });
     this.emit('render');
   }
