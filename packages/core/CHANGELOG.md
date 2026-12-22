@@ -1,5 +1,20 @@
 # @techsquidtv/canvas-timeline-core
 
+## 0.8.1
+
+### Patch Changes
+
+- [#244](https://github.com/TechSquidTV/Canvas-Timeline/pull/244) [`f0c414a`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f0c414aab74ec974a2c7d73f70a9d7cde0a8c8f8) Thanks [@KyleTryon](https://github.com/KyleTryon)! - Align ruler ticks, snapping distance, and visible-range values with clips when long timelines are zoomed out below 0.1 pixels per second.
+
+- [#246](https://github.com/TechSquidTV/Canvas-Timeline/pull/246) [`f8a7ad4`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f8a7ad42d00c4daa70cb8a53eb8ff51e2382f810) Thanks [@KyleTryon](https://github.com/KyleTryon)! - Keep engine state consistent when content or input goes out of bounds:
+  
+  - Horizontal scroll is clamped, with a `scroll:change` event, when an edit or track removal shortens the timeline or the viewport widens. It previously stayed past the end of the content.
+  - Resizing the viewport emits `render` when it moves the scroll position, so the canvas no longer keeps drawing the old one.
+  - `setInPoint`, `setOutPoint`, and restored In/Out points stop at timeline zero instead of storing negative times.
+  - `cutSelection` replaces the clipboard only when the clips are removed. A cut rejected by a locked track or an empty selection keeps the previous clipboard.
+- Updated dependencies []:
+  - @techsquidtv/canvas-timeline-utils@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes
