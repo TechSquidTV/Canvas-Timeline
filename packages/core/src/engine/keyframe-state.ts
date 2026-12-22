@@ -1020,10 +1020,6 @@ export class TimelineKeyframes {
     return this.context.keyframeProperties.get(property);
   }
 
-  private clampKeyframeValue(property: TimelineKeyframePropertyId, value: number): number | null {
-    return this.context.keyframeProperties.clampValue(property, value);
-  }
-
   private normalizeKeyframeValue(
     property: TimelineKeyframePropertyId,
     value: number
@@ -1033,20 +1029,6 @@ export class TimelineKeyframes {
 
   private normalizeClipKeyframes(clip: Clip) {
     this.context.keyframeProperties.normalizeClipKeyframes(clip);
-  }
-
-  private replaceClipKeyframe(clip: Clip, keyframe: TimelineKeyframe, collisionId?: string) {
-    const next = {
-      ...clip,
-      keyframes: [
-        ...(clip.keyframes ?? []).filter(
-          (candidate) => candidate.id !== keyframe.id && candidate.id !== collisionId
-        ),
-        keyframe,
-      ],
-    };
-    this.normalizeClipKeyframes(next);
-    clip.keyframes = next.keyframes;
   }
 
   /** @internal Normalizes initial keyframes after registration. */
