@@ -1257,6 +1257,26 @@ describe('renderTimeline', () => {
     expect(renderMajorTickXs(Number.NaN)).toEqual(resolvedMajorTickXs);
   });
 
+  it('reserves room for the longest label on zoomed-out long timelines', () => {
+    for (let width = 300; width <= 340; width++) {
+      const ctx = new FakeCanvasContext();
+      renderTimeline(
+        ctx as unknown as OffscreenCanvasRenderingContext2D,
+        { width, height: 160 } as OffscreenCanvas,
+        { ...createState(), duration: undefined, scrollLeft: 0, zoomScale: 0.005 },
+        1,
+        { ruler: { format: 'frame-number', frameRate: 30 } }
+      );
+      const labels = ctx.texts.filter((text) => text.y === 4);
+
+      expect(labels.length).toBeGreaterThan(0);
+      expect(
+        labels.every((label) => label.x + ctx.measureText(label.text).width <= width),
+        `labels fit a ${width}px ruler`
+      ).toBe(true);
+    }
+  });
+
   it('keeps ruler labels inside the viewport and suppresses edge collisions', () => {
     const ctx = new FakeCanvasContext();
     const state = structuredClone(

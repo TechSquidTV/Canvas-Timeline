@@ -1,5 +1,17 @@
 # @techsquidtv/canvas-timeline-renderer
 
+## 0.8.1
+
+### Patch Changes
+
+- [#244](https://github.com/TechSquidTV/Canvas-Timeline/pull/244) [`f0c414a`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f0c414aab74ec974a2c7d73f70a9d7cde0a8c8f8) Thanks [@KyleTryon](https://github.com/KyleTryon)! - Align ruler ticks, snapping distance, and visible-range values with clips when long timelines are zoomed out below 0.1 pixels per second.
+
+- [#247](https://github.com/TechSquidTV/Canvas-Timeline/pull/247) [`75fdfe1`](https://github.com/TechSquidTV/Canvas-Timeline/commit/75fdfe1943821398477ed56d8a8764a5e4a273de) Thanks [@KyleTryon](https://github.com/KyleTryon)! - Redraw the canvas renderer and custom canvas layers at the new resolution when only the display's pixel density changes, such as when moving the window to another monitor.
+- Updated dependencies [[`f0c414a`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f0c414aab74ec974a2c7d73f70a9d7cde0a8c8f8), [`f8a7ad4`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f8a7ad42d00c4daa70cb8a53eb8ff51e2382f810)]:
+  - @techsquidtv/canvas-timeline-core@0.8.1
+  - @techsquidtv/canvas-timeline-react@0.8.1
+  - @techsquidtv/canvas-timeline-utils@0.8.1
+
 ## 0.8.0
 
 ### Patch Changes

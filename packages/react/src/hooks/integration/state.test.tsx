@@ -461,6 +461,24 @@ test('useTimelineViewport derives visible range and controls viewport state', ()
   expect(result.current.visibleEndSeconds).toBe(6);
 });
 
+test('useTimelineViewport reports the full visible range of a zoomed-out long timeline', () => {
+  const engine = new TimelineEngine({
+    duration: fromSeconds(14400),
+    tracks: [],
+    zoomScale: 0.01,
+  });
+  engine.setViewportWidth(1000);
+
+  const { result } = renderHook(() => useTimelineViewport(), {
+    wrapper: ({ children }) => React.createElement(TimelineProvider, { engine }, children),
+  });
+
+  // The engine raises the requested zoom to the smallest one that fits the duration.
+  expect(engine.zoomScale).toBeCloseTo(1000 / 14400);
+  expect(result.current.viewportDurationSeconds).toBeCloseTo(14400);
+  expect(result.current.visibleEndSeconds).toBeCloseTo(14400);
+});
+
 test('useTimelineEvent subscribes with latest handler and supports disabled subscriptions', () => {
   const engine = new TimelineEngine({ tracks: [] });
   const firstHandler = vi.fn();

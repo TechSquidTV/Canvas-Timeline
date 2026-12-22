@@ -1,5 +1,14 @@
 # @techsquidtv/canvas-timeline-mediabunny-adapter
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [[`f0c414a`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f0c414aab74ec974a2c7d73f70a9d7cde0a8c8f8), [`f8a7ad4`](https://github.com/TechSquidTV/Canvas-Timeline/commit/f8a7ad42d00c4daa70cb8a53eb8ff51e2382f810)]:
+  - @techsquidtv/canvas-timeline-core@0.8.1
+  - @techsquidtv/canvas-timeline-react@0.8.1
+  - @techsquidtv/canvas-timeline-utils@0.8.1
+
 ## 0.8.0
 
 ### Patch Changes

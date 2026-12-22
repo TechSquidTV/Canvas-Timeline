@@ -35,13 +35,18 @@ export class ClipboardManager {
   }
 
   copySelection() {
-    this.clipboard = [];
+    this.clipboard = this.createSelectionEntries();
+    this.engine.emit('clipboard:change');
+  }
+
+  private createSelectionEntries() {
+    const entries: ClipboardEntry[] = [];
     const state = this.engine.getState();
     for (const [sourceTrackIndex, track] of state.tracks.entries()) {
       for (const clip of track.clips) {
         if (clip.selected) {
           const group = this.engine.getClipGroupForClip(clip.id);
-          this.clipboard.push({
+          entries.push({
             clip: createClipSnapshot(clip),
             originClipId: clip.id,
             sourceTrackId: track.id,
@@ -52,16 +57,21 @@ export class ClipboardManager {
         }
       }
     }
-    this.engine.emit('clipboard:change');
+    return entries;
   }
 
   cutSelection() {
-    this.copySelection();
-    return this.engine.commitEdit({
+    const entries = this.createSelectionEntries();
+    const result = this.engine.commitEdit({
       type: 'delete-clips',
       reason: 'cut',
-      clipIds: this.clipboard.map(({ clip }) => clip.id),
+      clipIds: entries.map(({ clip }) => clip.id),
     });
+    if (result.committed) {
+      this.clipboard = entries;
+      this.engine.emit('clipboard:change');
+    }
+    return result;
   }
 
   pasteSelection(time: RationalTime, targetTrackId?: string) {

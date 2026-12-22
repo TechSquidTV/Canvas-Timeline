@@ -234,4 +234,24 @@ describe('getTimelineRulerTicks', () => {
       { frame: 30, kind: 'major' },
     ]);
   });
+
+  it.each([{ format: 'seconds' }, { format: 'timecode', frameRate: 30 }] as const)(
+    'keeps $format ticks aligned with content on long, zoomed-out timelines',
+    (format) => {
+      const zoomScale = 0.05;
+      const ticks = getTimelineRulerTicks({
+        ...format,
+        scrollLeft: 0,
+        viewportWidth: 720,
+        zoomScale,
+        duration: fromSeconds(14400),
+      });
+
+      expect(ticks.length).toBeGreaterThan(1);
+      for (const tick of ticks) {
+        expect(tick.x).toBe(Math.floor(tick.seconds * zoomScale));
+      }
+      expect(expectDefined(ticks.at(-1), 'last tick').seconds).toBe(14400);
+    }
+  );
 });
