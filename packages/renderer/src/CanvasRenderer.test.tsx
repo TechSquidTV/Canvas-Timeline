@@ -62,6 +62,31 @@ class MockResizeObserver {
   }
 }
 
+/** Replaces `matchMedia` with resolution queries that report a move to another pixel density. */
+function stubPixelDensity(initial: number) {
+  const listeners = new Map<string, Set<() => void>>();
+  const queryFor = (dpr: number) => `(resolution: ${dpr}dppx)`;
+  vi.stubGlobal('devicePixelRatio', initial);
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const active = listeners.get(query) ?? new Set();
+    listeners.set(query, active);
+    return {
+      addEventListener: (_type: string, listener: () => void) => active.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => active.delete(listener),
+    };
+  });
+  return {
+    listenerCount: () => [...listeners.values()].reduce((count, active) => count + active.size, 0),
+    change: (next: number) => {
+      const previous = queryFor(window.devicePixelRatio);
+      vi.stubGlobal('devicePixelRatio', next);
+      for (const listener of listeners.get(previous) ?? []) {
+        listener();
+      }
+    },
+  };
+}
+
 function createEngine() {
   return new TimelineEngine({
     duration: fromSeconds(10),
@@ -516,6 +541,64 @@ describe('CanvasRenderer', () => {
       type: 'RESIZE',
       width: 201,
     });
+  });
+
+  it('resizes the canvas bitmap each time only the pixel density changes', () => {
+    const getBoundingClientRect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 100.25, 50.25));
+    const density = stubPixelDensity(1);
+    const { unmount } = render(
+      <TimelineProvider engine={createEngine()}>
+        <CanvasRenderer />
+      </TimelineProvider>
+    );
+    const worker = MockWorker.instances[0];
+
+    for (const [dpr, width, height] of [
+      [2, 201, 101],
+      [1.5, 151, 76],
+    ]) {
+      worker.messages = [];
+      density.change(dpr);
+      expect(getMessage(worker, 'RESIZE')).toMatchObject({ type: 'RESIZE', dpr, width, height });
+    }
+
+    expect(density.listenerCount()).toBe(1);
+    unmount();
+    expect(density.listenerCount()).toBe(0);
+    getBoundingClientRect.mockRestore();
+  });
+
+  it('redraws a custom layer when only the pixel density changes', () => {
+    const context = { clearRect: vi.fn(), scale: vi.fn(), setTransform: vi.fn() };
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as Partial<CanvasRenderingContext2D> as CanvasRenderingContext2D);
+    const frames: FrameRequestCallback[] = [];
+    const requestFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => frames.push(callback));
+    const flushFrames = () => frames.splice(0).forEach((callback) => callback(16));
+    const density = stubPixelDensity(1);
+    const draw = vi.fn();
+    const { unmount } = render(
+      <TimelineProvider engine={createEngine()}>
+        <TimelineCanvasLayer draw={draw} />
+      </TimelineProvider>
+    );
+    flushFrames();
+    draw.mockClear();
+
+    density.change(2);
+    flushFrames();
+
+    expect(draw).toHaveBeenCalledOnce();
+    expect(draw.mock.calls[0][0]).toMatchObject({ dpr: 2, reason: 'resize' });
+    unmount();
+    expect(density.listenerCount()).toBe(0);
+    getContext.mockRestore();
+    requestFrame.mockRestore();
   });
 
   it('posts updated resolved theme options when themeKey changes', async () => {
