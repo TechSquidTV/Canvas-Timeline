@@ -1,3 +1,4 @@
+import { observeDevicePixelRatio } from '#renderer/device-pixel-ratio';
 import type { TimelineRenderOptions, TimelineRulerOptions } from '#renderer/render/types';
 import { resolveTimelineRendererThemeFromElement } from '#renderer/theme';
 import type { TimelineRendererTheme, TimelineRendererThemeInput } from '#renderer/theme';
@@ -420,25 +421,31 @@ export function CanvasRenderer({
 
     const unsubRender = engine.on('render', handleRender);
 
+    const postResize = () => {
+      const { width, height } = containerSizeRef.current;
+      const currentDpr = window.devicePixelRatio || 1;
+      workerRef.current?.postMessage({
+        type: 'RESIZE',
+        width: getCanvasBitmapSize(width, currentDpr),
+        height: getCanvasBitmapSize(height, currentDpr),
+        dpr: currentDpr,
+        keyframeGeometry: createKeyframeGeometry(),
+        keyframesRequested: renderOptionsRef.current.showKeyframes,
+      });
+    };
+
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const currentDpr = window.devicePixelRatio || 1;
         containerSizeRef.current = {
           width: Math.max(0, entry.contentRect.width),
           height: Math.max(0, entry.contentRect.height),
         };
-        workerRef.current?.postMessage({
-          type: 'RESIZE',
-          width: getCanvasBitmapSize(entry.contentRect.width, currentDpr),
-          height: getCanvasBitmapSize(entry.contentRect.height, currentDpr),
-          dpr: currentDpr,
-          keyframeGeometry: createKeyframeGeometry(),
-          keyframesRequested: renderOptionsRef.current.showKeyframes,
-        });
+        postResize();
       }
     });
 
     resizeObserver.observe(container);
+    const unobserveDevicePixelRatio = observeDevicePixelRatio(postResize);
 
     return () => {
       if (pendingFrame !== null) {
@@ -448,6 +455,7 @@ export function CanvasRenderer({
       unsubRender();
       workerRef.current?.terminate();
       resizeObserver.disconnect();
+      unobserveDevicePixelRatio();
       if (container.contains(canvas)) {
         container.removeChild(canvas);
       }

@@ -323,3 +323,113 @@ describe('document transaction boundaries', () => {
     expect(engine.media.getActiveLayers({ time: fromSeconds(6), layers }).all).toHaveLength(2);
   });
 });
+
+describe('viewport and range bounds', () => {
+  function createScrolledEngine() {
+    const engine = new TimelineEngine({
+      tracks: [track('short', [clip('s', 0, 10)]), track('long', [clip('l', 0, 100)])],
+      zoomScale: 100,
+    });
+    engine.setViewportWidth(1000);
+    engine.setScrollLeft(9000);
+    const scrolls: number[] = [];
+    engine.on('scroll:change', ({ scrollLeft }) => scrolls.push(scrollLeft));
+    return { engine, scrolls };
+  }
+
+  it.each([
+    [
+      'an edit',
+      (engine: TimelineEngine) => engine.commitEdit({ type: 'delete-clips', clipIds: ['l'] }),
+    ],
+    ['removing a track', (engine: TimelineEngine) => engine.removeTrack('long')],
+  ])('keeps horizontal scroll within content shortened by %s', (_name, shorten) => {
+    const { engine, scrolls } = createScrolledEngine();
+    shorten(engine);
+    expect(engine.maxScrollLeft).toBe(0);
+    expect(engine.scrollLeft).toBe(0);
+    expect(scrolls).toEqual([0]);
+  });
+
+  it('leaves scroll alone when an edit keeps it in range', () => {
+    const { engine, scrolls } = createScrolledEngine();
+    engine.commitEdit({ type: 'delete-clips', clipIds: ['s'] });
+    expect(engine.scrollLeft).toBe(9000);
+    expect(scrolls).toEqual([]);
+  });
+
+  it('clamps and repaints horizontal scroll when the viewport widens', () => {
+    const { engine, scrolls } = createScrolledEngine();
+    let renders = 0;
+    engine.on('render', () => renders++);
+    engine.setViewportWidth(2000);
+    expect(engine.scrollLeft).toBe(8000);
+    expect(scrolls).toEqual([8000]);
+    expect(renders).toBe(1);
+  });
+
+  it('keeps horizontal scroll while the viewport is hidden', () => {
+    const { engine, scrolls } = createScrolledEngine();
+    engine.setViewportWidth(500);
+    engine.setScrollLeft(9500);
+    scrolls.length = 0;
+    engine.setViewportWidth(0);
+    engine.setViewportWidth(500);
+    expect(engine.scrollLeft).toBe(9500);
+    expect(scrolls).toEqual([]);
+  });
+
+  it('repaints when a taller viewport moves vertical scroll', () => {
+    const engine = new TimelineEngine({ tracks: [{ ...track('tall'), height: 2000 }] });
+    engine.setViewportHeight(500);
+    engine.setScrollTop(engine.maxScrollTop);
+    let renders = 0;
+    engine.on('render', () => renders++);
+    engine.setViewportHeight(900);
+    expect(engine.scrollTop).toBe(engine.maxScrollTop);
+    expect(renders).toBe(1);
+  });
+
+  it('stops individual In and Out points at timeline zero', () => {
+    const engine = new TimelineEngine({ tracks: [track('a', [clip('clip')])] });
+    engine.setInPoint(fromSeconds(-5));
+    engine.setOutPoint(fromSeconds(4));
+    expect(toSeconds(expectDefined(engine.getState().inPoint, 'in point'))).toBe(0);
+    expect(toSeconds(expectDefined(engine.getState().outPoint, 'out point'))).toBe(4);
+    engine.clearInOutPoints();
+    engine.setOutPoint(fromSeconds(-5));
+    expect(toSeconds(expectDefined(engine.getState().outPoint, 'out point'))).toBe(0);
+  });
+
+  it('stops restored In and Out points at timeline zero', () => {
+    const engine = new TimelineEngine({
+      tracks: [],
+      inPoint: fromSeconds(-5),
+      outPoint: fromSeconds(4),
+    });
+    expect(toSeconds(expectDefined(engine.getState().inPoint, 'in point'))).toBe(0);
+    expect(toSeconds(expectDefined(engine.getState().outPoint, 'out point'))).toBe(4);
+  });
+});
+
+describe('cut transactions', () => {
+  it('keeps the clipboard when a cut is rejected', () => {
+    const engine = new TimelineEngine({
+      tracks: [track('open', [clip('a', 0, 2)]), { ...track('locked', [clip('b')]), locked: true }],
+    });
+    engine.selectClip('a');
+    engine.copySelection();
+    let clipboardChanges = 0;
+    engine.on('clipboard:change', () => clipboardChanges++);
+
+    engine.selectClip('b');
+    expect(engine.cutSelection().committed).toBe(false);
+    engine.selectClip(null);
+    expect(engine.cutSelection().committed).toBe(false);
+
+    expect(clipboardChanges).toBe(0);
+    expect(engine.clipboardCount).toBe(1);
+    engine.pasteSelection(fromSeconds(6), 'open');
+    expect(engine.tracks[0].clips.map(({ sourceId }) => sourceId)).toEqual(['a', 'a']);
+  });
+});

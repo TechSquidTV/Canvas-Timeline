@@ -34,6 +34,7 @@ afterEach(() => vi.restoreAllMocks());
 
 test('repeated content-bound queries do not scan unchanged clips', () => {
   const engine = createEngine();
+  engine.invalidateContent();
   const compare = vi.spyOn(time, 'compareRational');
 
   expect(engine.maxContentTime).toEqual(time.fromSeconds(5));
