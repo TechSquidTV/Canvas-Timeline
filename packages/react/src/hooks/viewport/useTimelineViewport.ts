@@ -133,7 +133,7 @@ export function useTimelineViewport(): UseTimelineViewportResult {
 
   const viewportWidth = state.viewportWidth ?? 1000;
   const viewportHeight = state.viewportHeight ?? 600;
-  const safeZoomScale = Math.max(zoomScale || 0, 0.1);
+  const safeZoomScale = zoomScale > 0 ? zoomScale : 0.1;
   const maxContentTime = bounds.maxContentTime;
   const duration = state.duration;
   const maxScrollLeft = bounds.maxScrollLeft;
