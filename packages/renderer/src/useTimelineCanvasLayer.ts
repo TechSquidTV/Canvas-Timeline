@@ -1,3 +1,4 @@
+import { observeDevicePixelRatio } from '#renderer/device-pixel-ratio';
 import type {
   TimelineClipGeometryOptions,
   TimelineClipRect,
@@ -317,11 +318,13 @@ export function useTimelineCanvasLayer(
     measure();
     scheduleDraw('init');
 
-    const resizeObserver = new ResizeObserver(() => {
+    const handleResize = () => {
       measure();
       scheduleDraw('resize');
-    });
+    };
+    const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(canvas);
+    const unobserveDevicePixelRatio = observeDevicePixelRatio(handleResize);
 
     const unsubScroll = engine.on('scroll:change', () => scheduleDraw('state'));
     const unsubZoom = engine.on('zoom:change', () => scheduleDraw('state'));
@@ -338,6 +341,7 @@ export function useTimelineCanvasLayer(
       }
       requestDrawRef.current = () => undefined;
       resizeObserver.disconnect();
+      unobserveDevicePixelRatio();
       unsubScroll();
       unsubZoom();
       unsubRender();
