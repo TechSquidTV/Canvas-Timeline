@@ -730,3 +730,40 @@ test('keyframe geometry stays cached for equal inline options and refreshes for 
   expect(result.current).not.toBe(initial);
   expect(result.current.keyframeRects[0].rect.y).not.toBe(initial.keyframeRects[0].rect.y);
 });
+
+test('useTimelineKeyframeDrag reaches clip edges stored at another time rate', () => {
+  for (let ticks = 240001; ticks <= 240005; ticks += 1) {
+    const timelineEnd = { v: ticks, r: 24000 };
+    const engine = new TimelineEngine({
+      tracks: [
+        createTrack('video-1', [
+          createClip('intro', 0, 4, {
+            timelineEnd,
+            keyframes: [{ id: 'key', property: 'opacity', time: fromSeconds(5), value: 0.5 }],
+          }),
+        ]),
+      ],
+      zoomScale: 100,
+      snapEnabled: false,
+      keyframeProperties: [opacityKeyframeProperty],
+    });
+    const { result, unmount } = renderHook(() => useTimelineKeyframeDrag(), {
+      wrapper: ({ children }) => React.createElement(TimelineProvider, { engine }, children),
+    });
+
+    act(() => {
+      result.current.startKeyframeDrag({
+        clipId: 'intro',
+        keyframeId: 'key',
+        clientX: 500,
+        viewportY: 50,
+      });
+      expect(result.current.moveKeyframeDrag({ clientX: 2500, viewportY: 50 }).ok).toBe(true);
+      expect(result.current.endKeyframeDrag().ok).toBe(true);
+    });
+
+    const [keyframe] = engine.keyframes.getClipKeyframes('intro');
+    expect(toSeconds(keyframe.time)).toBeCloseTo(toSeconds(timelineEnd), 4);
+    unmount();
+  }
+});

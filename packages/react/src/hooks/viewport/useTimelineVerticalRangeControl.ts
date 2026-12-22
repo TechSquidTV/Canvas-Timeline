@@ -143,10 +143,13 @@ export function useTimelineVerticalRangeControl(): UseTimelineVerticalRangeContr
       const currentSpan = Math.max(metrics.minSpan, startValue.end - startValue.start);
       const nextSpan = Math.max(metrics.minSpan, nextValue.end - nextValue.start);
       const scaleFactor = currentSpan / nextSpan;
-      const nextScrollTop =
+      // Rounding can land just below zero at the top edge, which the engine rejects.
+      const nextScrollTop = Math.max(
+        0,
         details.side === 'start'
           ? nextValue.end * scaleFactor - metrics.viewHeight
-          : nextValue.start * scaleFactor;
+          : nextValue.start * scaleFactor
+      );
 
       if (Number.isFinite(scaleFactor) && Math.abs(scaleFactor - 1) > 0.001) {
         const heightUpdates: TimelineTrackHeightUpdate[] = [];

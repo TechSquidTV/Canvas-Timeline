@@ -9,6 +9,7 @@ import {
   useTimelineKeyboard,
   useTimelinePanControl,
   useTimelinePlayheadControl,
+  useTimelineVerticalRangeControl,
   useTimelineViewport,
   useTimelineViewportRangeControl,
   useTimelineZoomControl,
@@ -299,6 +300,72 @@ describe('timeline accessibility control hooks', () => {
     expect(toSeconds(activeClip.timelineEnd)).toBe(6);
     expect(toSeconds(activeClip.sourceStart)).toBe(1);
     expect(result.current.clipCount).toBe(1);
+  });
+
+  it('nudges a clip away from a touching edge while snapping is enabled', () => {
+    const engine = new TimelineEngine({
+      tracks: [createTrack('video-a', [createClip('clip-a', 1, 3), createClip('clip-b', 3, 6)])],
+      zoomScale: 50,
+    });
+    const { result } = renderTimelineHook(engine, () =>
+      useTimelineClipNavigation({ initialClipId: 'clip-b' })
+    );
+
+    act(() => {
+      result.current.moveActiveClipBy(0.1);
+      result.current.trimActiveClipBy('start', 0.1);
+    });
+
+    const nudged = expectDefined(engine.geometry.getClip('clip-b'), 'clip-b').clip;
+    expect(toSeconds(nudged.timelineStart)).toBeCloseTo(3.2);
+    expect(toSeconds(nudged.timelineEnd)).toBeCloseTo(6.1);
+  });
+
+  it('skips empty tracks when navigating vertically', () => {
+    const engine = new TimelineEngine({
+      tracks: [
+        createTrack('video-a', [createClip('clip-a', 0, 3)]),
+        createTrack('empty', []),
+        createTrack('video-b', [createClip('clip-b', 0, 3)]),
+      ],
+    });
+    const { result } = renderTimelineHook(engine, () =>
+      useTimelineClipNavigation({ initialClipId: 'clip-a' })
+    );
+
+    act(() => {
+      result.current.navigateToTrack(1);
+    });
+    expect(result.current.activeClipId).toBe('clip-b');
+
+    act(() => {
+      result.current.navigateToTrack(1);
+    });
+    expect(result.current.activeClipId).toBe('clip-b');
+
+    act(() => {
+      result.current.navigateToTrack(-1);
+    });
+    expect(result.current.activeClipId).toBe('clip-a');
+  });
+
+  it('accepts a vertical zoom drag that rounds just past the top edge', () => {
+    const engine = new TimelineEngine({
+      tracks: Array.from({ length: 12 }, (_, index) => createTrack(`track-${index}`, [])),
+    });
+    engine.setViewportHeight(100);
+    engine.setScrollTop(61);
+    const { result } = renderTimelineHook(engine, () => useTimelineVerticalRangeControl());
+    const { value } = result.current.rootProps;
+
+    act(() => {
+      result.current.onValueChange(
+        { start: 0, end: value.end },
+        { reason: 'handle-drag', side: 'start', dragSessionId: 1, dragStartValue: value }
+      );
+    });
+
+    expect(engine.scrollTop).toBe(0);
   });
 
   it('does not move or trim active clips when edit guards disallow it', () => {

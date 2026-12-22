@@ -268,14 +268,15 @@ function isLeavingCurrentTarget(event: DragEvent<HTMLElement>) {
  *
  *       return [
  *         {
- *           trackId: targetTrack.id,
+ *           targetTrackId: targetTrack.id,
+ *           startTime: dropTime,
  *           clip: {
  *             id: `clip-${data.id}`,
  *             sourceId: data.id,
  *             timelineStart: dropTime,
  *             timelineEnd: addRational(dropTime, duration),
  *             sourceStart: fromSeconds(0, dropTime.r),
- *             sourceEnd: duration,
+ *             selected: false,
  *           },
  *         },
  *       ];
