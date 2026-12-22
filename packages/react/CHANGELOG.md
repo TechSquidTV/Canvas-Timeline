@@ -5,9 +5,9 @@
 ### Minor Changes
 
 - [#245](https://github.com/TechSquidTV/Canvas-Timeline/pull/245) [`1188f5e`](https://github.com/TechSquidTV/Canvas-Timeline/commit/1188f5ee3b70792aa4840cddc34f50d7f1268e7b) Thanks [@KyleTryon](https://github.com/KyleTryon)! - **BREAKING:** The `useTimelineClipNavigation` move, trim, and move-to-track helpers apply the exact requested change and no longer snap. They previously snapped a nudged clip back to a clip it was touching. To keep snapping for keyboard edits, call `prepareSnapping()` from `useTimelineSnapping()`, then `moveClip()` or `trimClip()` from `useTimelineEditCommands()`.
-  
+
   Also fixes several interaction results:
-  
+
   - Vertical navigation in `useTimelineClipNavigation` skips empty tracks.
   - `TimecodeField` no longer commits a rounded value when an unedited field loses focus.
   - Keyframes can be dragged to clip edges stored at another time rate.
