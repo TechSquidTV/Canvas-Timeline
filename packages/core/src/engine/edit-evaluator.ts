@@ -58,6 +58,7 @@ import {
   fromSeconds,
   maxRational,
   minRational,
+  rationalEquals,
   subRational,
   toSeconds,
 } from '@techsquidtv/canvas-timeline-utils';
@@ -285,7 +286,7 @@ function validateBuiltInEditCommand(
     case 'slip':
       return validateClipEditCommand(context, command.clipId, 'resizable');
     case 'slide':
-      return validateClipEditCommand(context, command.clipId, 'movable');
+      return validateLinkedClipsMovable(context, command.clipId);
     case 'split':
       return validateSplitEditCommand(context, command);
     case 'delete-clips':
@@ -389,17 +390,20 @@ function validateMoveEditCommand(
   if (targetTrack.kind !== found.track.kind && command.allowCrossKindTrackMove !== true) {
     return rejectEdit(context, 'incompatible-track-kind');
   }
-  const linkedClipIds = getLinkedClipIds(context, command.clipId);
-  if (linkedClipIds.length > 1 && targetTrack.id !== found.track.id) {
+  if (getLinkedClipIds(context, command.clipId).length > 1 && targetTrack.id !== found.track.id) {
     return rejectEdit(context, 'unsupported');
   }
-  for (const linkedClipId of linkedClipIds) {
-    const linked = findClipInTracks(context.state.tracks, linkedClipId);
-    if (!linked) {
-      return rejectEdit(context, 'not-found');
-    }
-    if (linked.track.locked || linked.clip.movable === false) {
-      return rejectEdit(context, 'locked');
+  return validateLinkedClipsMovable(context, command.clipId);
+}
+
+function validateLinkedClipsMovable(
+  context: EditContext,
+  clipId: string
+): TimelineEditValidationResult {
+  for (const linkedClipId of getLinkedClipIds(context, clipId)) {
+    const linkedValidation = validateClipEditCommand(context, linkedClipId, 'movable');
+    if (!linkedValidation.valid) {
+      return linkedValidation;
     }
   }
   return defaultTimelineEditValidationResult;
@@ -437,10 +441,22 @@ function validateTrimEditCommand(
   if (compareRational(duration, minDuration) < 0) {
     return rejectEdit(context, 'invalid-duration');
   }
-  if (resolveTrimmedClipBounds(found.clip, command.edge, command.newTime, minDuration) === null) {
+  const bounds = resolveTrimmedClipBounds(found.clip, command.edge, command.newTime, minDuration);
+  if (
+    bounds === null ||
+    (command.type === 'ripple-trim' &&
+      command.edge === 'start' &&
+      !isRippleTrimStartWithinBounds(found.clip, bounds.start))
+  ) {
     return rejectEdit(context, 'source-bounds');
   }
   return defaultTimelineEditValidationResult;
+}
+
+/** A start ripple keeps the clip's position, so its trimmed amount moves the end instead. */
+function isRippleTrimStartWithinBounds(clip: Clip, trimmedStart: RationalTime) {
+  const trimmedAmount = subRational(trimmedStart, clip.timelineStart);
+  return isWithinClipBounds(clip, clip.timelineStart, subRational(clip.timelineEnd, trimmedAmount));
 }
 
 /**
@@ -639,9 +655,7 @@ function validatePlaceClipCommand(
   if (compareRational(duration, fromSeconds(minimumTimelineEditDurationSeconds, duration.r)) < 0) {
     return rejectEdit(context, 'invalid-duration');
   }
-  const snap =
-    command.snap === false ? null : resolveClipBoundarySnap(context, command.startTime, duration);
-  const placedStart = snap?.startTime ?? command.startTime;
+  const placedStart = resolvePlacement(context, command).startTime;
   if (!isWithinClipBounds(command.clip, placedStart, addRational(placedStart, duration))) {
     return rejectEdit(context, 'source-bounds');
   }
@@ -687,6 +701,9 @@ function validatePlaceClipGroupCommand(
     }
 
     const placedClip = createPlacedClipFromGroupPlacement(context, placement, snap.deltaTime);
+    if (!isWithinClipBounds(placedClip, placedClip.timelineStart, placedClip.timelineEnd)) {
+      return rejectEdit(context, 'source-bounds');
+    }
     const placedClips = placedByTrack.get(placement.targetTrackId) ?? [];
     if (
       placedClips.some(
@@ -713,7 +730,7 @@ function resolveClipGroupPlacementSnap(
   command: TimelineInsertClipGroupEditCommand | TimelineOverwriteClipGroupEditCommand
 ): { deltaTime: RationalTime | null; result: TimelineSnapResult | null } {
   const primaryPlacement = command.placements[0];
-  if (primaryPlacement === undefined || command.snap === false) {
+  if (primaryPlacement === undefined) {
     return { deltaTime: null, result: null };
   }
 
@@ -721,15 +738,24 @@ function resolveClipGroupPlacementSnap(
     primaryPlacement.clip.timelineEnd,
     primaryPlacement.clip.timelineStart
   );
-  const snap = resolveClipBoundarySnap(context, primaryPlacement.startTime, duration);
-  if (snap === null) {
-    return { deltaTime: null, result: null };
+  const snap =
+    command.snap === false
+      ? null
+      : resolveClipBoundarySnap(context, primaryPlacement.startTime, duration);
+  const snapDelta =
+    snap === null ? fromSeconds(0) : subRational(snap.startTime, primaryPlacement.startTime);
+  const earliestStart = command.placements.reduce(
+    (earliest, placement) => minRational(earliest, placement.startTime),
+    primaryPlacement.startTime
+  );
+  const earliestPlacedStart = addRational(earliestStart, snapDelta);
+  if (earliestPlacedStart.v < 0) {
+    return { deltaTime: subRational(fromSeconds(0), earliestStart), result: null };
   }
 
-  return {
-    deltaTime: subRational(snap.startTime, primaryPlacement.startTime),
-    result: snap.result,
-  };
+  return snap === null
+    ? { deltaTime: null, result: null }
+    : { deltaTime: snapDelta, result: snap.result };
 }
 
 function resolveClipBoundarySnap(
@@ -1016,7 +1042,16 @@ function resolveMoveEdit(
     return createRejectedResolvedEdit(context, command, tracks, rejectEdit(context, 'unsupported'));
   }
 
-  const deltaTime = subRational(startTime, previousStartTime);
+  const deltaTime = maxRational(
+    subRational(startTime, previousStartTime),
+    getEarliestMoveDelta(
+      linkedClipIds.flatMap(
+        (linkedClipId) => findClipInTracks(tracks, linkedClipId)?.clip.timelineStart ?? []
+      )
+    )
+  );
+  startTime = addRational(previousStartTime, deltaTime);
+  endTime = addRational(startTime, duration);
   const changedClips: Clip[] = [];
   for (const linkedClipId of linkedClipIds) {
     const linked = findClipInTracks(tracks, linkedClipId);
@@ -1057,7 +1092,7 @@ function resolveMoveEdit(
   }
 
   const preview = createResolvedEditPreview(context, command, {
-    snap: snap?.result ?? null,
+    snap: snap !== null && rationalEquals(startTime, snap.startTime) ? snap.result : null,
     changedClips,
     createdClips: [],
     removedClips: [],
@@ -1088,6 +1123,16 @@ function resolveMoveEdit(
   };
 
   return createResolvedEdit(context, command, tracks, preview, { moveResult });
+}
+
+/** Returns the furthest left a set of clips may shift before one starts before timeline zero. */
+function getEarliestMoveDelta(startTimes: readonly RationalTime[]): RationalTime {
+  const zero = fromSeconds(0);
+  const earliestStart = startTimes.reduce<RationalTime | undefined>(
+    (earliest, time) => (earliest === undefined ? time : minRational(earliest, time)),
+    undefined
+  );
+  return subRational(zero, maxRational(earliestStart ?? zero, zero));
 }
 
 function createResolvedEditPreview(
@@ -1121,8 +1166,12 @@ function resolveTrimEdit(
   const oldStart = found.clip.timelineStart;
   const oldEnd = found.clip.timelineEnd;
 
+  const rippleStart = ripple && command.edge === 'start';
   const trimmedBounds = resolveTrimmedClipBounds(found.clip, command.edge, targetTime, minDuration);
-  if (trimmedBounds === null) {
+  if (
+    trimmedBounds === null ||
+    (rippleStart && !isRippleTrimStartWithinBounds(found.clip, trimmedBounds.start))
+  ) {
     return createRejectedResolvedEdit(
       context,
       command,
@@ -1141,11 +1190,17 @@ function resolveTrimEdit(
     found.clip.timelineEnd = trimmedBounds.end;
   }
 
+  // Later clips follow the trimmed clip's change in duration.
   const delta =
     command.edge === 'start'
-      ? subRational(found.clip.timelineStart, oldStart)
+      ? subRational(oldStart, found.clip.timelineStart)
       : subRational(found.clip.timelineEnd, oldEnd);
   preserveClipKeyframeRange(found.clip, context.keyframeProperties, context.allocateId);
+  if (rippleStart) {
+    found.clip.timelineStart = oldStart;
+    found.clip.timelineEnd = addRational(oldEnd, delta);
+    shiftClipKeyframes(found.clip, delta);
+  }
   const changedClips = [createClipSnapshot(found.clip)];
   if (ripple && toSeconds(delta) !== 0) {
     for (const clip of found.track.clips) {
@@ -1624,6 +1679,7 @@ function resolveTrackInsert(context: EditContext, track: Track, placedClip: Clip
           clip.sourceStart,
           subRational(placedClip.timelineStart, clip.timelineStart)
         ),
+        selected: false,
       });
       clip.timelineEnd = cloneRationalTime(placedClip.timelineStart);
       shiftClipKeyframes(rightClip, duration);
@@ -1668,7 +1724,7 @@ function resolveInsertEdit(
     );
   }
 
-  const placedClip = createPlacedClip(context, command);
+  const { placedClip, snap } = createPlacedClip(context, command);
   if (!isWithinClipBounds(placedClip, placedClip.timelineStart, placedClip.timelineEnd)) {
     return createRejectedResolvedEdit(
       context,
@@ -1691,7 +1747,7 @@ function resolveInsertEdit(
     command,
     tracks,
     createResolvedEditPreview(context, command, {
-      snap: command.snap === false ? null : context.resolveSnap(command.startTime, false),
+      snap,
       changedClips: insertResult.changedClips,
       createdClips: [createClipSnapshot(placedClip), ...insertResult.createdClips],
       removedClips: [],
@@ -1708,17 +1764,31 @@ function resolveInsertEdit(
   );
 }
 
-function createPlacedClip(context: EditContext, command: TimelinePlaceClipCommand): Clip {
+function resolvePlacement(
+  context: EditContext,
+  command: TimelinePlaceClipCommand
+): { startTime: RationalTime; snap: TimelineSnapResult | null } {
   const duration = subRational(command.clip.timelineEnd, command.clip.timelineStart);
   const snap =
     command.snap === false ? null : resolveClipBoundarySnap(context, command.startTime, duration);
-  const startTime = snap?.startTime ?? command.startTime;
+  const requestedStart = snap?.startTime ?? command.startTime;
+  return requestedStart.v < 0
+    ? { startTime: fromSeconds(0, requestedStart.r), snap: null }
+    : { startTime: requestedStart, snap: snap?.result ?? null };
+}
+
+function createPlacedClip(
+  context: EditContext,
+  command: TimelinePlaceClipCommand
+): { placedClip: Clip; snap: TimelineSnapResult | null } {
+  const { startTime, snap } = resolvePlacement(context, command);
+  const duration = subRational(command.clip.timelineEnd, command.clip.timelineStart);
   const placedClip = createClipSnapshot(command.clip, {
     timelineStart: startTime,
     timelineEnd: addRational(startTime, duration),
   });
   shiftClipKeyframes(placedClip, subRational(startTime, command.clip.timelineStart));
-  return placedClip;
+  return { placedClip, snap };
 }
 
 function resolveInsertClipGroupEdit(
@@ -1850,7 +1920,7 @@ function resolveOverwriteEdit(
     );
   }
 
-  const placedClip = createPlacedClip(context, command);
+  const { placedClip, snap } = createPlacedClip(context, command);
   if (!isWithinClipBounds(placedClip, placedClip.timelineStart, placedClip.timelineEnd)) {
     return createRejectedResolvedEdit(
       context,
@@ -1873,7 +1943,7 @@ function resolveOverwriteEdit(
     command,
     tracks,
     createResolvedEditPreview(context, command, {
-      snap: command.snap === false ? null : context.resolveSnap(command.startTime, false),
+      snap,
       changedClips: overwriteResult.changedClips,
       createdClips: [createClipSnapshot(placedClip), ...overwriteResult.createdClips],
       removedClips: overwriteResult.removedClips,
@@ -1937,6 +2007,7 @@ function resolveTrackOverwrite(context: EditContext, track: Track, winner: Clip)
           clip.sourceStart,
           subRational(winner.timelineEnd, clip.timelineStart)
         ),
+        selected: false,
       });
       preserveClipKeyframeRange(leftClip, context.keyframeProperties, context.allocateId);
       preserveClipKeyframeRange(rightClip, context.keyframeProperties, context.allocateId);

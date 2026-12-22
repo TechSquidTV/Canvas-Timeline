@@ -315,6 +315,11 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
   removeTrack(trackId: string) {
     const idx = this.state.tracks.findIndex((t) => t.id === trackId);
     if (idx !== -1) {
+      if (this.editPreview !== null) {
+        // A preview holds its own copy of every track, including the removed one.
+        this.cancelEdit();
+        this.clearClipDropFeedback();
+      }
       const removed = this.state.tracks.splice(idx, 1)[0];
       const scrollChanged = this.clampScrollTop();
       this.normalizeClipGroups();
@@ -1609,6 +1614,14 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       });
     }
 
+    // Linked clips move together, so their current edges are not valid move targets.
+    const ignoredClipIds = new Set(
+      options.ignoreClipId === undefined
+        ? []
+        : options.operation === 'trim'
+          ? [options.ignoreClipId]
+          : getLinkedClipIds(this.getEditContext(), options.ignoreClipId)
+    );
     for (const track of this.state.tracks) {
       if (track.snap === false) {
         continue;
@@ -1620,7 +1633,7 @@ export class TimelineEngine extends TypedEventEmitter<EngineEventMap> {
       }
 
       for (const clip of track.clips) {
-        if (clip.id === options.ignoreClipId || clip.disabled || clip.snap === false) {
+        if (ignoredClipIds.has(clip.id) || clip.disabled || clip.snap === false) {
           continue;
         }
 

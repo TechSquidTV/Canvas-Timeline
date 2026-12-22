@@ -1465,5 +1465,284 @@ describe('TimelineEngine editing', () => {
         toSeconds(rollEngine.geometry.getClip('left')?.clip.timelineEnd ?? fromSeconds(0))
       ).toBe(1);
     });
+
+    function getClipRanges(target: TimelineEngine) {
+      return Object.fromEntries(
+        target.tracks.flatMap((track) =>
+          track.clips.map((clip) => [
+            clip.id,
+            [clip.timelineStart, clip.timelineEnd, clip.sourceStart].map(toSeconds),
+          ])
+        )
+      );
+    }
+
+    it.each([
+      { newTime: 6, trimmed: [5, 9, 4], later: [9, 11, 0], keyframe: 7 },
+      { newTime: 4, trimmed: [5, 11, 2], later: [11, 13, 0], keyframe: 9 },
+    ])(
+      'keeps a start ripple in place and closes the later edit point (trim to $newTime)',
+      ({ newTime, trimmed, later, keyframe }) => {
+        const rippleEngine = new TimelineEngine({
+          tracks: [
+            createEditTrack('track1', [
+              createEditClip('earlier', 0, 4),
+              {
+                ...createEditClip('trimmed', 5, 10),
+                sourceStart: fromSeconds(3),
+                keyframes: [{ id: 'fade', property: 'opacity', time: fromSeconds(8), value: 0.5 }],
+              },
+              createEditClip('later', 10, 12),
+            ]),
+          ],
+          keyframeProperties: [opacityKeyframeProperty],
+        });
+
+        const result = rippleEngine.commitEdit({
+          type: 'ripple-trim',
+          clipId: 'trimmed',
+          edge: 'start',
+          newTime: fromSeconds(newTime),
+          snap: false,
+        });
+
+        expect(result.committed).toBe(true);
+        expect(getClipRanges(rippleEngine)).toEqual({ earlier: [0, 4, 0], trimmed, later });
+        const keyframes = rippleEngine.geometry.getClip('trimmed')?.clip.keyframes ?? [];
+        expect(
+          toSeconds(
+            expectDefined(
+              keyframes.find(({ id }) => id === 'fade'),
+              'fade'
+            ).time
+          )
+        ).toBe(keyframe);
+      }
+    );
+
+    it('rejects a start ripple that would extend a clip past its maxEnd', () => {
+      const rippleEngine = new TimelineEngine({
+        tracks: [
+          createEditTrack('track1', [
+            { ...createEditClip('bounded', 5, 10), maxEnd: fromSeconds(10) },
+          ]),
+        ],
+      });
+      const command = {
+        type: 'ripple-trim',
+        clipId: 'bounded',
+        edge: 'start',
+        newTime: fromSeconds(4),
+        snap: false,
+      } as const;
+
+      expect(rippleEngine.validateEdit(command).reason).toBe('source-bounds');
+      expect(rippleEngine.commitEdit(command).committed).toBe(false);
+    });
+
+    it('stops moves, slides, and placements at timeline zero', () => {
+      const createEngine = () =>
+        new TimelineEngine({ tracks: [createEditTrack('track1', [createEditClip('a', 1, 4)])] });
+
+      const moveEngine = createEngine();
+      moveEngine.commitEdit({ type: 'move', clipId: 'a', startTime: fromSeconds(-3), snap: false });
+      expect(getClipRanges(moveEngine).a).toEqual([0, 3, 0]);
+
+      const slideEngine = createEngine();
+      slideEngine.commitEdit({
+        type: 'slide',
+        clipId: 'a',
+        deltaTime: fromSeconds(-5),
+        snap: false,
+      });
+      expect(getClipRanges(slideEngine).a).toEqual([0, 3, 0]);
+
+      for (const type of ['insert', 'overwrite'] as const) {
+        const placeEngine = new TimelineEngine({ tracks: [createEditTrack('track1', [])] });
+        placeEngine.commitEdit({
+          type,
+          clip: createEditClip('placed', 0, 2),
+          targetTrackId: 'track1',
+          startTime: fromSeconds(-1),
+          snap: false,
+        });
+        expect(getClipRanges(placeEngine).placed).toEqual([0, 2, 0]);
+      }
+    });
+
+    it('keeps linked and grouped offsets when the earliest clip reaches timeline zero', () => {
+      const linkedEngine = new TimelineEngine({
+        tracks: [
+          createEditTrack('track1', [createEditClip('early', 1, 4)]),
+          createEditTrack('track2', [createEditClip('late', 3, 6)]),
+        ],
+      });
+      linkedEngine.createClipGroup({ clipIds: ['early', 'late'] });
+      linkedEngine.commitEdit({
+        type: 'move',
+        clipId: 'late',
+        startTime: fromSeconds(0),
+        snap: false,
+      });
+      expect(getClipRanges(linkedEngine)).toEqual({ early: [0, 3, 0], late: [2, 5, 0] });
+
+      const placedEngine = new TimelineEngine({
+        tracks: [createEditTrack('track1', []), createEditTrack('track2', [])],
+      });
+      placedEngine.commitEdit({
+        type: 'overwrite-clip-group',
+        snap: false,
+        placements: [
+          {
+            clip: createEditClip('first', 0, 2),
+            targetTrackId: 'track1',
+            startTime: fromSeconds(1),
+          },
+          {
+            clip: createEditClip('second', 0, 2),
+            targetTrackId: 'track2',
+            startTime: fromSeconds(-1),
+          },
+        ],
+      });
+      expect(getClipRanges(placedEngine)).toEqual({ first: [2, 4, 0], second: [0, 2, 0] });
+    });
+
+    it('rejects sliding a clip whose linked partner is locked', () => {
+      const slideEngine = new TimelineEngine({
+        tracks: [
+          createEditTrack('track1', [createEditClip('video', 1, 4)]),
+          createEditTrack('track2', [createEditClip('audio', 1, 4)]),
+        ],
+      });
+      slideEngine.createClipGroup({ clipIds: ['video', 'audio'] });
+      slideEngine.toggleLockTrack('track2', true);
+
+      const result = slideEngine.commitEdit({
+        type: 'slide',
+        clipId: 'video',
+        deltaTime: fromSeconds(2),
+        snap: false,
+      });
+
+      expect(result.preview.reason).toBe('locked');
+      expect(getClipRanges(slideEngine)).toEqual({ video: [1, 4, 0], audio: [1, 4, 0] });
+    });
+
+    it.each(['insert', 'overwrite'] as const)(
+      'reports the end-edge snap that positioned a single %s',
+      (type) => {
+        const snapEngine = new TimelineEngine({
+          tracks: [
+            createEditTrack('track1', []),
+            createEditTrack('track2', [createEditClip('target', 10, 14)]),
+          ],
+          zoomScale: 100,
+        });
+        snapEngine.prepareSnapping();
+
+        const preview = snapEngine.previewEdit({
+          type,
+          clip: createEditClip('placed', 0, 4),
+          targetTrackId: 'track1',
+          startTime: fromSeconds(6.03),
+        });
+
+        expect(toSeconds(preview.createdClips[0].timelineStart)).toBe(6);
+        expect(preview.snap?.target?.id).toBe('clip-start:target');
+        expect(snapEngine.getState().snapFeedback.lines).toEqual([10]);
+      }
+    );
+
+    it('does not snap a linked clip to its own partner while moving', () => {
+      const snapEngine = new TimelineEngine({
+        tracks: [
+          createEditTrack('track1', [createEditClip('video', 5, 9)]),
+          createEditTrack('track2', [createEditClip('audio', 5, 9)]),
+        ],
+        zoomScale: 100,
+      });
+      snapEngine.createClipGroup({ clipIds: ['video', 'audio'] });
+
+      snapEngine.prepareSnapping({ ignoreClipId: 'video', operation: 'move' });
+      expect(snapEngine.resolveSnap(fromSeconds(5.08))).toBeNull();
+
+      snapEngine.prepareSnapping({ ignoreClipId: 'video', operation: 'trim' });
+      expect(snapEngine.resolveSnap(fromSeconds(5.08))?.target?.id).toBe('clip-start:audio');
+    });
+
+    it.each(['insert-clip-group', 'overwrite-clip-group'] as const)(
+      'rejects %s placements outside a clip position lock',
+      (type) => {
+        const groupEngine = new TimelineEngine({
+          tracks: [createEditTrack('track1', []), createEditTrack('track2', [])],
+        });
+
+        const result = groupEngine.commitEdit({
+          type,
+          snap: false,
+          placements: [
+            {
+              clip: { ...createEditClip('bounded', 0, 4), minStart: fromSeconds(5) },
+              targetTrackId: 'track1',
+              startTime: fromSeconds(1),
+            },
+            {
+              clip: createEditClip('free', 0, 4),
+              targetTrackId: 'track2',
+              startTime: fromSeconds(1),
+            },
+          ],
+        });
+
+        expect(result.preview.reason).toBe('source-bounds');
+        expect(groupEngine.tracks.every((track) => track.clips.length === 0)).toBe(true);
+      }
+    );
+
+    it.each(['insert', 'overwrite'] as const)(
+      'leaves the clip split off by an %s unselected',
+      (type) => {
+        const splitEngine = new TimelineEngine({
+          tracks: [
+            createEditTrack('track1', [{ ...createEditClip('victim', 0, 10), selected: true }]),
+          ],
+        });
+
+        splitEngine.commitEdit({
+          type,
+          clip: createEditClip('winner', 0, 2),
+          targetTrackId: 'track1',
+          startTime: fromSeconds(3),
+          snap: false,
+        });
+
+        expect(splitEngine.tracks[0].clips.map((clip) => clip.selected)).toEqual([
+          true,
+          false,
+          false,
+        ]);
+      }
+    );
+
+    it('drops an active preview when a track is removed', () => {
+      const previewEngine = new TimelineEngine({
+        tracks: [
+          createEditTrack('track1', [createEditClip('dragged', 0, 10)]),
+          createEditTrack('track2', []),
+        ],
+      });
+      previewEngine.previewEdit({
+        type: 'move',
+        clipId: 'dragged',
+        startTime: fromSeconds(2),
+        snap: false,
+      });
+
+      previewEngine.removeTrack('track1');
+
+      expect(previewEngine.getEditPreview()).toBeNull();
+      expect(previewEngine.getRenderState().tracks.map((track) => track.id)).toEqual(['track2']);
+    });
   });
 });
