@@ -1,10 +1,12 @@
 ---
-'@techsquidtv/canvas-timeline-react': patch
+'@techsquidtv/canvas-timeline-react': minor
 ---
 
-Fix several interaction results:
+**BREAKING:** The `useTimelineClipNavigation` move, trim, and move-to-track helpers apply the exact requested change and no longer snap. They previously snapped a nudged clip back to a clip it was touching. To keep snapping for keyboard edits, call `prepareSnapping()` from `useTimelineSnapping()`, then `moveClip()` or `trimClip()` from `useTimelineEditCommands()`.
 
-- `useTimelineClipNavigation` move and trim helpers apply the exact requested change instead of snapping back to a touching clip, and vertical navigation skips empty tracks.
+Also fixes several interaction results:
+
+- Vertical navigation in `useTimelineClipNavigation` skips empty tracks.
 - `TimecodeField` no longer commits a rounded value when an unedited field loses focus.
 - Keyframes can be dragged to clip edges stored at another time rate.
 - Dragging the vertical scrollbar's start handle to the top no longer throws on a rounding error.
