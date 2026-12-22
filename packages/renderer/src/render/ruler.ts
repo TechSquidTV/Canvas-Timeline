@@ -13,7 +13,7 @@ const rulerLabelGap = 8;
 
 function getVisibleRulerEndSeconds(renderContext: RenderContext) {
   const { state, width } = renderContext;
-  const zoomScale = Math.max(state.zoomScale || 0, 0.1);
+  const zoomScale = state.zoomScale > 0 ? state.zoomScale : 0.1;
   const visibleEndSeconds = (Math.max(0, state.scrollLeft) + width) / zoomScale;
 
   return state.duration

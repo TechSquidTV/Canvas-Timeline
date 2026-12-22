@@ -130,7 +130,7 @@ function getCanvasBitmapSize(cssSize: number, dpr: number) {
 }
 
 function createViewport(state: TimelineStateSnapshot, maxContentTime: RationalTime, width: number) {
-  const safeZoomScale = Math.max(state.zoomScale || 0, 0.1);
+  const safeZoomScale = state.zoomScale > 0 ? state.zoomScale : 0.1;
   const viewportDurationSeconds = width / safeZoomScale;
   const visibleStartSeconds = clamp(state.scrollLeft / safeZoomScale, 0, toSeconds(maxContentTime));
   const visibleEndSeconds = Math.min(

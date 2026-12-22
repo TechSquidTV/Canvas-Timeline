@@ -1081,6 +1081,19 @@ describe('TimelineEngine', () => {
       expect(snapResult.target.ownerId).toBe('reference');
     });
 
+    it('keeps the snap threshold in screen pixels when a long timeline is zoomed out', () => {
+      const longEngine = new TimelineEngine({
+        tracks: [],
+        markers: [{ id: 'marker', time: fromSeconds(7200), label: 'Marker', color: '#fff' }],
+        snapThresholdPixels: 10,
+        zoomScale: 0.05,
+      });
+      longEngine.prepareSnapping();
+
+      expect(longEngine.resolveSnap(fromSeconds(7200 + 9 / 0.05))?.target.ownerId).toBe('marker');
+      expect(longEngine.resolveSnap(fromSeconds(7200 + 11 / 0.05))).toBeNull();
+    });
+
     it('skips disabled clips and item-level snap opt-outs', () => {
       engine = new TimelineEngine({
         tracks: [
