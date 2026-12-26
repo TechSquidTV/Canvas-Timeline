@@ -26,7 +26,7 @@ jobs:
 
       - name: Setup Vite+
         if: ${{ !startsWith(github.head_ref, 'changeset-release/') }}
-        uses: voidzero-dev/setup-vp@v1.22.0
+        uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '24'
           cache: true
